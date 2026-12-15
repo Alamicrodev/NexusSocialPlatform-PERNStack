@@ -1,0 +1,361 @@
+// ============================================================================
+// PRISMA SCHEMA (PostgreSQL) — Migrated from Mongoose / MongoDB
+// ============================================================================
+// Key MERN -> PERN differences:
+// 1. Mongoose `new Schema(...)` -> Prisma `model ... { ... }`
+// 2. MongoDB `_id` (ObjectId) -> PostgreSQL `id String @id @default(cuid())`
+// 3. `Schema.Types.ObjectId` + `ref` -> Foreign key (`authorId String`) + `@relation(...)`
+// 4. `timestamps: true` -> `createdAt DateTime @default(now())` + `updatedAt DateTime @updatedAt`
+// 5. `Schema.index(...)` -> `@@index([...])` and `@@unique([...])`
+// 6. Embedded subdocuments (like `MessageSchema` in `Conversation`) -> Separate normalized table (`Message`) with a foreign key (`conversationId`)
+// 7. `pre("save")` hooks -> Prisma does NOT have built-in `pre("save")` hooks in schema.prisma.
+//    Instead, we handle them via:
+//    - Password hashing: `bcryptjs` in `auth.service.ts` / `users.service.ts` (or Prisma Client `$extends`)
+//    - Slug generation & readTime calculation: helper functions in `blogs.service.ts`
+//    - Validation (e.g., Post must have text or media): Zod validation + service-layer checks
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums (replaces Mongoose `enum: [...]`) ──────────────────────────────────
+
+enum Role {
+  user
+  moderator
+  admin
+}
+
+enum Theme {
+  light
+  dark
+  system
+}
+
+enum BlogStatus {
+  draft
+  published
+  archived
+}
+
+enum NotificationType {
+  comment
+  follow
+  tag_post       // mapped from "tag:post"
+  tag_comment    // mapped from "tag:comment"
+  like_post      // mapped from "like:post"
+  like_comment   // mapped from "like:comment"
+  reply
+  delete_comment // mapped from "delete:comment"
+  delete_post    // mapped from "delete:post"
+  report_reviewed // mapped from "report:reviewed"
+  role_updated   // mapped from "role:updated"
+  permissions_updated // mapped from "permissions:updated"
+  archive_blog   // mapped from "archive:blog"
+  delete_blog    // mapped from "delete:blog"
+}
+
+enum ReportType {
+  post
+  comment
+  account
+  blog
+}
+
+enum ReportStatus {
+  pending
+  reviewing
+  resolved
+  dismissed
+}
+
+// ─── User Model ───────────────────────────────────────────────────────────────
+
+model User {
+  id                       String    @id @default(cuid())
+  username                 String    @unique
+  email                    String    @unique
+  password                 String?   // Nullable because Google OAuth users won't have a password
+  profilePicture           String    @default("")
+  bio                      String    @default("")
+  role                     Role      @default(user)
+  isVerified               Boolean   @default(false)
+  isBanned                 Boolean   @default(false)
+
+  // Embedded Mongoose objects flattened or stored as Json
+  notifications            Json      @default("{\"email\":true,\"push\":true}")
+  refreshTokens            String[]  @default([])
+  permissions              String[]  @default([]) // ["comment:media", "blog:write", "post:story", "go:live", "create:poll"]
+  referralCount            Int       @default(0)
+  referredBy               String?
+  preferences              Json      @default("{\"theme\":\"system\",\"language\":\"en\"}")
+
+  emailVerificationToken   String?
+  emailVerificationExpires DateTime?
+  passwordResetToken       String?
+  passwordResetExpires     DateTime?
+  stripeSubscriptionId     String?
+
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
+
+  // ── Relations (inverse sides required by Prisma) ──
+  posts                    Post[]    @relation("PostAuthor")
+  likedPosts               Post[]    @relation("PostLikes")
+  taggedInPosts            Post[]    @relation("PostTaggedUsers")
+
+  blogs                    Blog[]    @relation("BlogAuthor")
+  archivedBlogs            Blog[]    @relation("BlogArchivedBy")
+
+  comments                 Comment[] @relation("CommentAuthor")
+  likedComments            Comment[] @relation("CommentLikes")
+  taggedInComments         Comment[] @relation("CommentTaggedUsers")
+  repliedComments          Comment[] @relation("CommentReplyToUser")
+
+  followers                Follow[]  @relation("FollowingUser")
+  following                Follow[]  @relation("FollowerUser")
+
+  conversations            Conversation[] @relation("ConversationParticipants")
+  sentMessages             Message[]      @relation("MessageSender")
+
+  receivedNotifications    Notification[] @relation("NotificationRecipient")
+  sentNotifications        Notification[] @relation("NotificationSender")
+
+  reportsFiled             Report[]  @relation("ReportReporter")
+  reportsAgainst           Report[]  @relation("ReportAccount")
+  reportsReviewed          Report[]  @relation("ReportReviewedBy")
+}
+
+// ─── Post Model ───────────────────────────────────────────────────────────────
+
+model Post {
+  id            String   @id @default(cuid())
+  authorId      String
+  author        User     @relation("PostAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+
+  text          String   @default("")
+  // Media subdocuments stored as Json array: [{ url, publicId, type, originalName }]
+  media         Json     @default("[]")
+  tags          String[] @default([])
+  // Location subdocument stored as Json: { name?, lat?, lng? }
+  location      Json?
+
+  taggedUsers   User[]   @relation("PostTaggedUsers")
+  likes         User[]   @relation("PostLikes")
+  likesCount    Int      @default(0)
+  commentsCount Int      @default(0)
+
+  comments      Comment[]
+  notifications Notification[]
+  reports       Report[]
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // ── Indexes (mirrors PostSchema.index) ──
+  @@index([authorId, createdAt(sort: Desc)])
+  @@index([tags], type: Gin)
+}
+
+// ─── Blog Model ───────────────────────────────────────────────────────────────
+
+model Blog {
+  id            String     @id @default(cuid())
+  title         String
+  slug          String     @unique
+  content       String
+  excerpt       String
+  coverImage    Json?      // { url, publicId, type, originalName }
+  authorId      String
+  author        User       @relation("BlogAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+
+  tags          String[]   @default([])
+  status        BlogStatus @default(draft)
+  readTime      Int        @default(1)
+
+  archivedById  String?
+  archivedBy    User?      @relation("BlogArchivedBy", fields: [archivedById], references: [id], onDelete: SetNull)
+  archiveReason String?
+  publishedAt   DateTime?
+
+  reports       Report[]
+
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  // ── Indexes (mirrors BlogSchema.index) ──
+  @@index([status, publishedAt(sort: Desc)])
+  @@index([authorId, status])
+  @@index([tags, status])
+  @@index([slug])
+}
+
+// ─── Comment Model ────────────────────────────────────────────────────────────
+
+model Comment {
+  id            String    @id @default(cuid())
+  authorId      String
+  author        User      @relation("CommentAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+
+  postId        String
+  post          Post      @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  text          String    @default("")
+  media         Json?     // { url, publicId, type, originalName }
+  taggedUsers   User[]    @relation("CommentTaggedUsers")
+  likes         User[]    @relation("CommentLikes")
+  likesCount    Int       @default(0)
+
+  parentId      String?
+  parent        Comment?  @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies       Comment[] @relation("CommentReplies")
+
+  replyToUserId String?
+  replyToUser   User?     @relation("CommentReplyToUser", fields: [replyToUserId], references: [id], onDelete: SetNull)
+
+  isEdited      Boolean   @default(false)
+
+  notifications Notification[]
+  reports       Report[]
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // ── Indexes (mirrors CommentSchema.index) ──
+  @@index([postId, createdAt(sort: Desc)])
+  @@index([parentId])
+}
+
+// ─── Conversation & Message Models ────────────────────────────────────────────
+// In MongoDB, MessageSchema was embedded inside Conversation.
+// In PostgreSQL, we normalize it into a separate `Message` table with a foreign key.
+
+model Conversation {
+  id           String    @id @default(cuid())
+  participants User[]    @relation("ConversationParticipants")
+  messages     Message[]
+  lastMessage  DateTime  @default(now())
+
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([lastMessage(sort: Desc)])
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  senderId       String
+  sender         User         @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+
+  content        String       @default("")
+  media          Json?        // { url, publicId, type, originalName }
+  location       Json?        // { name?, lat?, lng? }
+  read           Boolean      @default(false)
+
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([conversationId, createdAt(sort: Asc)])
+}
+
+// ─── Follow Model ─────────────────────────────────────────────────────────────
+
+model Follow {
+  id          String   @id @default(cuid())
+  followerId  String
+  follower    User     @relation("FollowerUser", fields: [followerId], references: [id], onDelete: Cascade)
+
+  followingId String
+  following   User     @relation("FollowingUser", fields: [followingId], references: [id], onDelete: Cascade)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // ── Indexes (mirrors FollowSchema.index) ──
+  @@unique([followerId, followingId])
+  @@index([followingId])
+  @@index([followerId])
+}
+
+// ─── Notification Model ───────────────────────────────────────────────────────
+
+model Notification {
+  id          String           @id @default(cuid())
+  recipientId String
+  recipient   User             @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  senderId    String?
+  sender      User?            @relation("NotificationSender", fields: [senderId], references: [id], onDelete: SetNull)
+
+  type        NotificationType
+
+  postId      String?
+  post        Post?            @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  commentId   String?
+  comment     Comment?         @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  blog        String?
+  reportId    String?
+  report      Report?          @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  reason      String?
+  read        Boolean          @default(false)
+
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  // ── Indexes (mirrors NotificationSchema.index) ──
+  @@index([recipientId, createdAt(sort: Desc)])
+  @@index([recipientId, read])
+}
+
+// ─── Report Model ─────────────────────────────────────────────────────────────
+
+model Report {
+  id           String       @id @default(cuid())
+  reporterId   String?
+  reporter     User?        @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: SetNull)
+
+  type         ReportType
+
+  postId       String?
+  post         Post?        @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  commentId    String?
+  comment      Comment?     @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  accountId    String?
+  account      User?        @relation("ReportAccount", fields: [accountId], references: [id], onDelete: Cascade)
+
+  blogId       String?
+  blog         Blog?        @relation(fields: [blogId], references: [id], onDelete: Cascade)
+
+  reason       String
+  status       ReportStatus @default(pending)
+  adminMsg     String?
+
+  reviewedById String?
+  reviewedBy   User?        @relation("ReportReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  notifications Notification[]
+
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  // ── Indexes (mirrors ReportSchema.index) ──
+  @@index([reporterId, postId])
+  @@index([reporterId, commentId])
+  @@index([reporterId, accountId])
+  @@index([reporterId, blogId])
+  @@index([status, createdAt(sort: Desc)])
+}
