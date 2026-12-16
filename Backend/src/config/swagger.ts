@@ -38,7 +38,7 @@ export const generateOpenAPIDocument = () => {
     },
     servers: [
       {
-        url: process.env.SERVER_URL || "http://localhost:5000",
+        url: new URL(process.env.SERVER_URL || "http://localhost:5000").origin,
         description: "Development server",
       },
     ],
@@ -48,4 +48,4 @@ export const generateOpenAPIDocument = () => {
 
 //the benefit of this is that everytime the server runs it write a new openAPI document based on what we store in registery.
 //what we store in registry, most of it is depending on zod schemas which we already created for path validations. 
-//this means for most of our docs update automatically if we make changes to any module controller or expected input. 
+//this means for most of our docs update automatically if we make changes to any module controller or expected input.

@@ -9,6 +9,7 @@ import sendEmail from "../../utils/sendEmail"
 import { SignupInput, LoginInput } from "./auth.validation"
 import { ZodEmail } from "zod"
 import { Permission } from "../../types/models.types"
+import { buildBackendUrl, buildFrontendUrl } from "../../utils/appUrls"
 
 //This is the place where we have authentication services 
 //We will create the controllers for these elsewhere 
@@ -44,8 +45,6 @@ interface MessageResult {
   message: string
 }
 
-
-
 // ─── Signup ───────────────────────────────────────────────────────────────────
 export const signupService = async (data: SignupInput): Promise<SignupResult> => {
   const { username, email, password, referredBy } = data
@@ -70,6 +69,10 @@ export const signupService = async (data: SignupInput): Promise<SignupResult> =>
   // generate email verification token
   const emailVerificationToken = crypto.randomBytes(32).toString("hex") 
   const emailVerificationExpires = new Date(Date.now() + 24 * 60 * 60 * 1000) // 24 hours
+  // Build the API link with URLSearchParams so a trailing slash cannot create `//api`.
+  const verificationUrl = buildBackendUrl("/api/v1/auth/verify-email", {
+    token: emailVerificationToken,
+  })
 
   // create user (Prisma: create with data object)
   await prisma.user.create({
@@ -87,7 +90,6 @@ export const signupService = async (data: SignupInput): Promise<SignupResult> =>
   })
 
   // send verification email
-  const verificationUrl = `${process.env.SERVER_URL}/api/v1/auth/verify-email?token=${emailVerificationToken}`
   await sendEmail({
     to: email,
     subject: "Verify your Nexus account",
@@ -121,13 +123,16 @@ export const resendVerificationEmailService = async (email: string): Promise<Mes
   // generate new token
   const emailVerificationToken = crypto.randomBytes(32).toString("hex")
   const emailVerificationExpires = new Date(Date.now() + 24 * 60 * 60 * 1000) // 24 hours
+  // Use the same canonical URL builder as signup when sending a replacement link.
+  const verificationUrl = buildBackendUrl("/api/v1/auth/verify-email", {
+    token: emailVerificationToken,
+  })
 
   await prisma.user.update({
     where: { id: user.id },
     data: { emailVerificationToken, emailVerificationExpires },
   })
 
-  const verificationUrl = `${process.env.SERVER_URL}/api/v1/auth/verify-email?token=${emailVerificationToken}`
   await sendEmail({
     to: email,
     subject: "Verify your Nexus account",
@@ -387,7 +392,8 @@ export const forgotPasswordService = async (email: string): Promise<MessageResul
     },
   })
 
-  const resetUrl = `${process.env.CLIENT_URL}/reset-password?token=${resetToken}`
+  // Build the frontend URL safely so CLIENT_URL's trailing slash cannot break the route.
+  const resetUrl = buildFrontendUrl("/reset-password", { token: resetToken })
   await sendEmail({
     to: email,
     subject: "Reset your Nexus password",
