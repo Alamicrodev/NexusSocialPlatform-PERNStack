@@ -1,11 +1,11 @@
-# NEXUS — Full-Stack Social Media Platform
+# NEXUS — Full-Stack Social Media Platform [Visit Here](https://nexussocialplatform-pernstack.onrender.com)
 
-> **Note:** This project is not currently hosted online. Follow the [Local Setup Guide](#local-setup-guide) below to run it on your machine.
+<img src="./Frontend/public/nexus.gif" alt="Demo" width="700">
+
 
 ## About the Project
 
-
-This is a PERN Stack version of the NEXUS Project. I wanted a full-stack web application that covers almost everything one can expect to implement in a modern, production-grade web app. That is why I created **NEXUS**: a full-stack social media platform built with the PERN stack (PostgreSQL, Express, React, Node.js) and TypeScript.
+I wanted to build something that helps people connect, and that would challenge me as an engineer. The result is NEXUS, a full-stack social media platform built with the PERN stack (PostgreSQL, Express, React, Node.js) and TypeScript. It covers nearly everything you'd expect from a modern, production-grade web app. A second version of the same app is also available in the MERN stack. Both are modular, reusable, and thoroughly commented, with each part explained in depth.
 
 ---
 
@@ -65,7 +65,7 @@ This is a PERN Stack version of the NEXUS Project. I wanted a full-stack web app
 Make sure you have the following installed/available before running the project:
 - **Node.js** (v18+ recommended) and **npm**
 - **PostgreSQL** (local instance or cloud Postgres URI such as Neon, Supabase, or Railway)
-- **Redis** (local instance or cloud Redis URL, note: optional) 
+- **Redis** (local instance or cloud Redis URL, note: optional, only needed for mobile app functionality)
 - Accounts/keys for optional services configured in `Backend/.env` (e.g., Cloudinary, Brevo email, Google OAuth, Stripe)
 
 ### 1. Backend Setup

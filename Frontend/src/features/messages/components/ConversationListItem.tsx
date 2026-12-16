@@ -116,7 +116,14 @@ export function ConversationListItem({
           )}
            
           <DropdownMenu>
-            <DropdownMenuTrigger className="rounded-full p-1.5 hover:bg-muted hover:cursor-pointer">
+            <DropdownMenuTrigger
+              className="rounded-full p-1.5 hover:bg-muted hover:cursor-pointer"
+              onClick={(event) => {
+                // This trigger is inside the conversation Link; keep its tap from opening the chat.
+                event.preventDefault()
+                event.stopPropagation()
+              }}
+            >
               <MoreHorizontal className="h-4 w-4" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
