@@ -1,160 +1,73 @@
-This is the backend for the Nexus social media PROJECT. It will also act as a template for all my future projects. 
+# NEXUS — Backend (PERN)
 
-# Project Name [Vist Here](https://linkhere.com/)
+This is the Express, TypeScript, and Prisma API server for NEXUS. It connects to PostgreSQL and provides the REST API, authentication, Socket.IO chat and notifications, email workflows, and optional static hosting for the frontend.
 
-
-<!-- Add gif of project here: <img src="gifFileSrc.gif" width="100%" />  <br> -->
-
-<!-- PROJECT NAME is a PERN STACK app, give intro here with live link [here](https://link here.com/) -->
-
-## Purpose: 
-
-<!-- explain purpose here -->
-
-
+See the [root README](../README.md) for the full project overview and deployment options.
 
 ## Features
 
-<!-- - Sign up and sign in with JWT authentication
-- Browse public enteries in a feed layout etc
-- Switch between all public notes and your own notes
-- Search, sort, and filter notes by mood and visibility
-- add features here -->
+- JWT access and refresh tokens, Google OAuth, role and permission checks
+- PostgreSQL data access through Prisma
+- REST API with Zod validation and Swagger documentation at `/api/v1/docs`
+- Socket.IO chat and live notifications
+- Cloudinary media uploads
+- Transactional and bulk email through Brevo's HTTPS API
+- Scheduled email jobs with `node-cron`
+- Serves the built React app when `../Frontend/dist` is present
 
-## Tech Stack
+## Requirements and configuration
 
-<!--  Explain tech stack here: 
-- Frontend: React, React Scripts
-- Backend: Node.js, Express
-- Database: PostgreSQL, Prisma ORM
-- Auth: JSON Web Tokens
-- Styling: Custom CSS with minimalist and clean visual patterns 
- -->
+- Node.js 18+ and npm
+- PostgreSQL database
+- Optional Redis for Google mobile OAuth code exchange
 
-## Project Structure
+Copy `.env.template` to `.env` and configure at least `DATABASE_URL`, `JWT_SECRET`, and `JWT_REFRESH_SECRET`. Configure Cloudinary and other integrations as needed. For email, set `BREVO_API_KEY` and `EMAIL_FROM` to a sender verified in Brevo. The commented SMTP variables are an alternative for hosting providers that allow outbound SMTP; Render blocks outbound SMTP ports 25, 465, and 587, so the Brevo HTTPS API is used there.
 
-<!-- Explain project structure here
-- `frontend/` - React app and UI
-- `backend/` - Express API and Prisma/PostgreSQL schema (`prisma/schema.prisma`) -->
+## Local development
 
-
-## Local Setup
-
-### Prerequisites
-
-<!-- Explain pre-requisites here
-- Node.js 18+ recommended
-- MongoDB database, local or Atlas -->
-
-### 1. Clone and install
-
-<!-- 
 ```bash
-git clone https://github.com/githubLink.git
-cd project-repo-name
-``` -->
-
-### 2. Configure the backend
-
-<!-- Explain how to configure the backend here:
-Create `backend/.env` with:
-
-```env
-DB_URL=mongodb://127.0.0.1:27017/notesDBCluster
-PORT=3000
-JWT_SECRET=your-long-secret
+cd Backend
+npm install
+npx prisma generate
+npx prisma db push
+npm run dev
 ```
 
-If you are using MongoDB Atlas, replace `DB_URL` with your Atlas connection string. -->
+The API runs on the configured `PORT` (5000 by default). The frontend can run separately through Vite during development.
 
+## Build and run
 
-
-### 3. Run the backend
-
-<!-- Explain how to run the backend here
 ```bash
-cd backend
+cd Backend
 npm install
+npx prisma generate
+npm run build
 npm start
 ```
 
-The API will run on `http://localhost:3000`. -->
+## Serve the frontend from this backend
 
-### 4. Run the frontend
+The server checks for the frontend build at `../Frontend/dist`. When the folder exists, it serves its static assets and routes frontend page requests to `index.html`; API routes remain under `/api`.
 
-<!-- Explain how to run the front-end here
-In a second terminal:
+From the repository root, build the frontend before starting the backend:
 
 ```bash
-cd frontend
+cd Frontend
 npm install
+npm run build
+cd ../Backend
+npm install
+npx prisma generate
+npm run build
 npm start
 ```
 
-If port `3000` is already in use by the backend, accept the CRA prompt to run the frontend on another port such as `3001`.
+For a same-origin deployment, set `VITE_API_BASE_URL=/api/v1` and `VITE_SOCKET_URL=` in `Frontend/.env` before the frontend build. Set backend `SERVER_URL` and `CLIENT_URL` to the deployed backend URL. These frontend values are embedded at build time.
 
-The frontend talks to the backend through the `/api/v1` proxy in development. -->
+For Render with the repository root as the service root:
 
-
-## Environment Variables
-
-### Backend
-
-<!-- Explain the env variables
-- `DB_URL` - MongoDB connection string
-- `PORT` - Server port, defaults to `5000` in code if not provided
-- `JWT_SECRET` - Secret used to sign JWTs -->
-
-### Frontend
-
-<!--  Front end env variables
-
-- `REACT_APP_API_URL` - Optional override for the API base URL
-
-If `REACT_APP_API_URL` is not set, the frontend uses `/api/v1`, which works with the Render deployment setup. -->
-
-## API Overview
-
-<!--   api explanation 
-The backend API is mounted at `/api/v1`. -->
-
-### Authentication
-<!--  Here we explain how the backend apis work for all sections, here is an example: 
-- `POST /api/v1/auth/register`
-- `POST /api/v1/auth/login` -->
-
-### Health Check
-
-<!--  backend apis 
-
-- `GET /healthz` -->
-
-## Deployment
-<!--  Here we explain its deployment and how to deploy, on render:
-This repo is set up for a single Render Web Service that serves both the API and the built frontend. -->
-
-### Render setup
-<!--  Render setup  explanation, remember in your case it could be any other hosting environment: 
-- Service type: **Web Service**
-- Build command:
-
-```bash
-cd frontend && npm install && npm run build && cd ../backend && npm install
-```
-
-- Start command:
-
-```bash
-cd backend && npm start
-```
-
+- Build command: `cd Frontend && npm ci && npm run build && cd ../Backend && npm ci && npx prisma generate && npm run build`
+- Start command: `cd Backend && npm start`
 - Health check path: `/healthz`
 
-### Required Render environment variables
-
-- `DB_URL`
-- `JWT_SECRET`
-
-### MongoDB Atlas
-
-If you deploy with Atlas, make sure the cluster allows connections from Render. During testing, the simplest option is to allow `0.0.0.0/0` in Atlas Network Access, then tighten it later if needed. -->
+If hosting the frontend separately, build and deploy `Frontend/dist` on that host, set both Vite API and Socket.IO URLs to the backend's public URL before building, and set backend `CLIENT_URL` to the frontend origin.
