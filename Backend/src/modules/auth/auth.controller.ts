@@ -5,7 +5,7 @@ import asyncWrapper from "../../utils/asyncWrapper"
 import ApiResponse from "../../utils/apiResponse"
 import prisma from "../../config/prisma"
 import { generateAccessToken, generateRefreshToken } from "../../utils/generateTokens"
-import redisClient from "../../config/redis"
+import { getRedisClient } from "../../config/redis"
 import crypto from "crypto"
 import {
   signupService,
@@ -20,6 +20,14 @@ import {
 import ApiError from "../../utils/apiError"
 // Prisma replaces Mongoose IUser interface with generated types
 import { UserInfo } from "os"
+
+const requireRedisClient = () => {
+  const client = getRedisClient()
+  if (!client) {
+    throw new ApiError(503, "Redis is unavailable; this code exchange requires REDIS_URL to be configured.")
+  }
+  return client
+}
 
 const isProduction = process.env.NODE_ENV === "production"
 
@@ -400,6 +408,8 @@ export const googleMobileCallback = (
           )
         }
 
+        const redisClient = requireRedisClient()
+
         // generate tokens
         const accessToken = generateAccessToken(user)            //from utils/generateTokens.ts
         const refreshToken = generateRefreshToken(user)          //from utils/generateTokens.ts
@@ -454,6 +464,7 @@ export const exchangeCode = asyncWrapper(async (req: Request, res: Response): Pr
   }
 
   // get token from Redis
+  const redisClient = requireRedisClient()
   const data = await redisClient.get(`oauth:${code}`) || await redisClient.get(`verify:${code}`) 
 
   if (!data) {
