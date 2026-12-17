@@ -10,6 +10,13 @@ interface MessageResult {
   message: string
 }
 
+// Keep Prisma's foreign-key names behind the API contract expected by the frontend.
+const normalizeComment = <T extends { postId: string; parentId: string | null }>(comment: T) => ({
+  ...comment,
+  post: comment.postId,
+  parent: comment.parentId ?? undefined,
+})
+
 // ─── Create comment ───────────────────────────────────────────────────────────
 export const createCommentService = async (
   userId: string,
@@ -130,7 +137,7 @@ export const createCommentService = async (
     await Promise.all(notificationsParams.map((params) => sendNotification(params)))
   }
 
-  return { comment }
+  return { comment: normalizeComment(comment) }
 }
 
 // ─── Get comments for a post ──────────────────────────────────────────────────
@@ -165,11 +172,11 @@ export const getPostCommentsService = async (
 
   const commentsWithCount = comments.map((comment: any) => {
     const { likes, _count, ...rest } = comment
-    return {
+    return normalizeComment({
       ...rest,
       isLiked: currentUserId ? (likes?.length ?? 0) > 0 : false,
       repliesCount: _count.replies,
-    }
+    })
   })
 
   return { comments: commentsWithCount, total, page, limit }
@@ -204,7 +211,9 @@ export const getCommentRepliesService = async (
     prisma.comment.count({ where }),
   ])
 
-  return { comments: replies, total, page, limit }
+  const commentsWithParent = replies.map(normalizeComment)
+
+  return { comments: commentsWithParent, total, page, limit }
 }
 
 // ─── Update comment ───────────────────────────────────────────────────────────
@@ -228,7 +237,7 @@ export const updateCommentService = async (
     },
   })
 
-  return { comment }
+  return { comment: normalizeComment(comment) }
 }
 
 // ─── Delete comment ───────────────────────────────────────────────────────────

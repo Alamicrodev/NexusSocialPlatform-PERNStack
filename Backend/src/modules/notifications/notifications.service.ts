@@ -5,6 +5,18 @@ interface MessageResult {
   message: string
 }
 
+// Keep the notification API fields aligned with the Mongoose response shape used by the frontend.
+const normalizeNotification = <T extends {
+  recipientId: string
+  commentId: string | null
+  reportId: string | null
+}>(notification: T) => ({
+  ...notification,
+  recipient: notification.recipientId,
+  comment: notification.commentId ?? undefined,
+  report: notification.reportId ?? undefined,
+})
+
 // ─── Get notifications ────────────────────────────────────────────────────────
 export const getNotificationsService = async (
   userId: string,
@@ -26,7 +38,7 @@ export const getNotificationsService = async (
     prisma.notification.count({ where: { recipientId: userId, read: false } }),
   ])
 
-  return { notifications, total, unreadCount, page, limit }
+  return { notifications: notifications.map(normalizeNotification), total, unreadCount, page, limit }
 }
 
 // ─── Mark notification as read ────────────────────────────────────────────────
