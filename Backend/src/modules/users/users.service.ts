@@ -2,6 +2,7 @@ import bcrypt from "bcryptjs"
 import { Prisma } from "@prisma/client"
 import prisma from "../../config/prisma"
 import ApiError from "../../utils/apiError"
+import { findRecentRefreshSuccessor, lockSessionUser } from "../../utils/sessionTokens"
 import { uploadToCloudinary, deleteFromCloudinary } from "../../middleware/upload.middleware"
 import { UpdateProfileInput, UpdateNotificationSettingsInput, UpdatePasswordInput, UpdatePreferencesInput } from "./users.validation"
 
@@ -136,18 +137,19 @@ export const updatePasswordService = async (
   const salt = await bcrypt.genSalt(10)
   const hashedPassword = await bcrypt.hash(data.newPassword, salt)
 
-  // Keep current session, logout all other devices
-  const remainingTokens = currentRefreshToken
-    ? user.refreshTokens.filter((t) => t === currentRefreshToken)
-    : []
-
-  await prisma.user.update({
-    where: { id: userId },
-    data: {
-      password: hashedPassword,
-      refreshTokens: remainingTokens,
-    },
-  })
+  // A refresh may have rotated the current session while the password was being hashed.
+  await prisma.$transaction(async (tx) => {
+    const latest = await lockSessionUser(tx, userId)
+    if (!latest) throw new ApiError(404, "User not found")
+    if (latest.password !== user.password) throw new ApiError(409, "Password changed. Please try again.")
+    const current = latest.refreshTokens.includes(currentRefreshToken)
+      ? currentRefreshToken
+      : currentRefreshToken && findRecentRefreshSuccessor(latest.refreshTokens, currentRefreshToken, userId)
+    await tx.user.update({
+      where: { id: userId },
+      data: { password: hashedPassword, refreshTokens: current ? [current] : [] },
+    })
+  }, { isolationLevel: "ReadCommitted" })
 
   return { message: "Password updated successfully. Note: You will be logged out of all other devices." }
 }

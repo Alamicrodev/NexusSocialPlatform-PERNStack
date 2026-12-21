@@ -5,6 +5,7 @@ import bcrypt from "bcryptjs"
 import prisma from "../../config/prisma"
 import ApiError from "../../utils/apiError"
 import { generateAccessToken, generateRefreshToken } from "../../utils/generateTokens"
+import { findRecentRefreshSuccessor, lockSessionUser } from "../../utils/sessionTokens"
 import sendEmail from "../../utils/sendEmail"
 import { SignupInput, LoginInput } from "./auth.validation"
 import { ZodEmail } from "zod"
@@ -301,44 +302,29 @@ export const refreshTokenService = async (token: string): Promise<TokenResult> =
     throw new ApiError(401, "Invalid or expired refresh token")
   }
 
-  //old code had some problems 
-  // find user and check if token exists in their array
-  // const user = await User.findById(decoded._id)
-  // if (!user || !user.refreshTokens.includes(token)) {
-  //   throw new ApiError(401, "Invalid refresh token")
-  // }
-  // rotate refresh token aka remove it from user
-  // user.refreshTokens = user.refreshTokens.filter(t => t !== token)
+  if (typeof decoded.id !== "string") throw new ApiError(401, "Invalid refresh token")
 
-  
-  //replace with new refresh token with expiry extended 30d 
-  // user.refreshTokens.push(newRefreshToken)
-  // await user.save()
+  // Serialize rotations for this user across all backend instances. A second request
+  // with the same token receives the first request's replacement during the grace window.
+  const session = await prisma.$transaction(async (tx) => {
+    const existing = await lockSessionUser(tx, decoded.id)
+    if (!existing || existing.isBanned) return null
 
-
-  
-  const newRefreshToken = generateRefreshToken({ id: decoded.id })
-
-  // Atomic transaction in PostgreSQL (replaces MongoDB's findOneAndUpdate pipeline):
-  // Verify the old token is still in refreshTokens, then swap it for the new one.
-  const user = await prisma.$transaction(async (tx) => {
-    const existing = await tx.user.findFirst({
-      where: { id: decoded.id, refreshTokens: { has: token } },
-    })
-    if (!existing) return null
-
-    const updatedTokens = existing.refreshTokens.filter((t) => t !== token)
-    updatedTokens.push(newRefreshToken)
-
-    return tx.user.update({
-      where: { id: existing.id },
-      data: { refreshTokens: updatedTokens },
-    })
-  })
-
-    if (!user) {
-       throw new ApiError(401, "Invalid refresh token")
+    if (!existing.refreshTokens.includes(token)) {
+      const replacement = findRecentRefreshSuccessor(existing.refreshTokens, token, existing.id)
+      return replacement ? { user: existing, refreshToken: replacement } : null
     }
+
+    const replacement = generateRefreshToken({ id: existing.id }, token)
+    const user = await tx.user.update({
+      where: { id: existing.id },
+      data: { refreshTokens: [...existing.refreshTokens.filter((t) => t !== token), replacement] },
+    })
+    return { user, refreshToken: replacement }
+  }, { isolationLevel: "ReadCommitted" })
+
+  if (!session) throw new ApiError(401, "Invalid refresh token")
+  const { user, refreshToken: newRefreshToken } = session
 
 
    const payload = {
@@ -358,17 +344,26 @@ export const refreshTokenService = async (token: string): Promise<TokenResult> =
 
 // ─── Logout ───────────────────────────────────────────────────────────────────
 export const logoutService = async (token: string): Promise<MessageResult> => {
-  const user = await prisma.user.findFirst({
-    where: { refreshTokens: { has: token } },
-  })
-
-  //if user is found we remove refresh token 
-  if (user) {
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { refreshTokens: user.refreshTokens.filter((t) => t !== token) },
-    })
+  if (!token) return { message: "Logged out successfully" }
+  let userId: string
+  try {
+    const claims = jwt.verify(token, process.env.JWT_REFRESH_SECRET as string, { ignoreExpiration: true })
+    if (typeof claims !== "object" || typeof claims.id !== "string") return { message: "Logged out successfully" }
+    userId = claims.id
+  } catch {
+    return { message: "Logged out successfully" }
   }
+
+  await prisma.$transaction(async (tx) => {
+    const user = await lockSessionUser(tx, userId)
+    if (!user) return
+    // Logout can arrive just after a concurrent refresh has replaced the cookie.
+    const replacement = findRecentRefreshSuccessor(user.refreshTokens, token, userId)
+    const remaining = user.refreshTokens.filter((t) => t !== token && t !== replacement)
+    if (remaining.length !== user.refreshTokens.length) {
+      await tx.user.update({ where: { id: userId }, data: { refreshTokens: remaining } })
+    }
+  }, { isolationLevel: "ReadCommitted" })
 
   return { message: "Logged out successfully" }
 }
