@@ -1,5 +1,7 @@
 # NEXUS — Full-Stack Social Media Platform [Visit Here](https://nexussocialplatform-pernstack.onrender.com)
 
+> **Note:** Theis is the PERN stack version of the project. The live demo above uses this version. The MERN stack version of this project is not currently hosted online; You can check out the MERN stack repo [here](https://github.com/Alamicrodev/NexusSocialPlatform-MERNStack).
+
 <img src="./Frontend/public/nexus.gif" alt="Demo" width="700">
 
 
