@@ -13,7 +13,7 @@ See the [root README](../README.md) for the full project overview and deployment
 - Cloudinary media uploads
 - Transactional and bulk email through Brevo's HTTPS API
 - Scheduled email jobs with `node-cron`
-- Serves the built React app when `../Frontend/dist` is present
+- Serves the built React app when `../Frontend-neo/dist` is present
 
 ## Requirements and configuration
 
@@ -47,12 +47,12 @@ npm start
 
 ## Serve the frontend from this backend
 
-The server checks for the frontend build at `../Frontend/dist`. When the folder exists, it serves its static assets and routes frontend page requests to `index.html`; API routes remain under `/api`.
+The server checks for the frontend build at `../Frontend-neo/dist`. When the folder exists, it serves its static assets and routes frontend page requests to `index.html`; API routes remain under `/api`.
 
 From the repository root, build the frontend before starting the backend:
 
 ```bash
-cd Frontend
+cd Frontend-neo
 npm install
 npm run build
 cd ../Backend
@@ -62,12 +62,12 @@ npm run build
 npm start
 ```
 
-For a same-origin deployment, set `VITE_API_BASE_URL=/api/v1` and `VITE_SOCKET_URL=` in `Frontend/.env` before the frontend build. Set backend `SERVER_URL` and `CLIENT_URL` to the deployed backend URL. These frontend values are embedded at build time.
+For same-origin deployments, the frontend defaults to `/api/v1` for API requests and the current origin for Socket.IO. Set `VITE_API_BASE_URL` and `VITE_SOCKET_URL` in `Frontend-neo/.env` only when hosting the frontend separately. Vite embeds these values at build time. Set backend `SERVER_URL` and `CLIENT_URL` to the deployed backend URL.
 
 For Render with the repository root as the service root:
 
-- Build command: `cd Frontend && npm ci && npm run build && cd ../Backend && npm ci && npx prisma generate && npm run build`
+- Build command: `cd Frontend-neo && npm ci && npm run build && cd ../Backend && npm ci && npx prisma generate && npm run build`
 - Start command: `cd Backend && npm start`
 - Health check path: `/healthz`
 
-If hosting the frontend separately, build and deploy `Frontend/dist` on that host, set both Vite API and Socket.IO URLs to the backend's public URL before building, and set backend `CLIENT_URL` to the frontend origin.
+If hosting the frontend separately, build and deploy `Frontend-neo/dist` on that host, set both Vite API and Socket.IO URLs to the backend's public URL before building, and set backend `CLIENT_URL` to the frontend origin.
