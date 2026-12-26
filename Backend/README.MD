@@ -62,7 +62,7 @@ npm run build
 npm start
 ```
 
-For same-origin deployments, the frontend defaults to `/api/v1` for API requests and the current origin for Socket.IO. Set `VITE_API_BASE_URL` and `VITE_SOCKET_URL` in `Frontend-neo/.env` only when hosting the frontend separately. Vite embeds these values at build time. Set backend `SERVER_URL` and `CLIENT_URL` to the deployed backend URL.
+For a same-origin deployment, set `VITE_API_BASE_URL=/api/v1` and `VITE_SOCKET_URL=/` in `Frontend-neo/.env.production` before building. Vite embeds these values in the client bundle. Set backend `SERVER_URL` and `CLIENT_URL` to the deployed backend URL.
 
 For Render with the repository root as the service root:
 
